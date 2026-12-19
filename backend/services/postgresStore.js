@@ -47,6 +47,12 @@ const collections = [
     table: "payments",
     columns: ["order_id", "consumer_id", "hotel_id", "status", "amount"],
     values: record => [record.orderId || null, record.consumerId || null, record.hotelId || null, record.status || null, record.amount != null && Number.isFinite(Number(record.amount)) ? Number(record.amount) : null]
+  },
+  {
+    key: "supportTickets",
+    table: "support_tickets",
+    columns: ["hotel_id", "consumer_id", "status"],
+    values: record => [record.hotelId || null, record.consumerId || null, record.status || null]
   }
 ];
 
@@ -80,20 +86,17 @@ function getInsertStatement(collection, ignoreConflicts) {
 
 async function writeCollection(client, collection, records, ignoreConflicts, previousRecords = []) {
   const statement = getInsertStatement(collection, ignoreConflicts);
-  const ids = [];
-  const seen = new Set();
+  const previousById = new Map(previousRecords.map(record => [getId(record, collection), record]));
+  const activeIds = new Set();
   for (const record of records) {
     const id = getId(record, collection);
-    if (seen.has(id)) throw new Error(`Duplicate id "${id}" in ${collection.key}.`);
-    seen.add(id);
-    ids.push(id);
+    if (activeIds.has(id)) throw new Error(`Duplicate id "${id}" in ${collection.key}.`);
+    activeIds.add(id);
+    if (!ignoreConflicts && JSON.stringify(previousById.get(id)) === JSON.stringify(record)) continue;
     await client.query(statement, [id, ...collection.values(record), JSON.stringify(record)]);
   }
   if (!ignoreConflicts) {
-    const activeIds = new Set(ids);
-    const removedIds = previousRecords
-      .map(record => getId(record, collection))
-      .filter(id => !activeIds.has(id));
+    const removedIds = [...previousById.keys()].filter(id => !activeIds.has(id));
     if (removedIds.length) {
       await client.query(`DELETE FROM ${collection.table} WHERE id = ANY($1::text[])`, [removedIds]);
     }
@@ -105,6 +108,7 @@ async function importLegacyStore(store) {
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('dinein-royal-legacy-import'))");
     const existing = await client.query("SELECT 1 FROM app_migrations WHERE name = $1", [migrationName]);
     if (existing.rows.length) {
       await client.query("COMMIT");
@@ -165,6 +169,7 @@ async function writeSnapshot(snapshot) {
   const client = await getPool().connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('dinein-royal-store-write'))");
     for (const collection of collections) {
       await writeCollection(client, collection, snapshot[collection.key], false, committedSnapshot?.[collection.key] || []);
     }

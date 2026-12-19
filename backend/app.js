@@ -10,6 +10,9 @@ const { requireAuth, requireRole } = require("./middleware/auth");
 const platformRoutes = require("./routes/platformRoutes");
 const estimateWaitMinutes = require("./services/waitEstimate");
 const supportRoutes = require("./routes/supportRoutes");
+const ticketRoutes = require("./routes/ticketRoutes");
+const { isDemoMode } = require("./config/runtime");
+const { deleteHotel } = require("./services/hotelService");
 
 const app = express();
 
@@ -28,12 +31,41 @@ app.use(
   })
 );
 
+let apiRequestQueue = Promise.resolve();
+app.use("/api", async (req, res, next) => {
+  if (process.env.VERCEL !== "1" || isDemoMode()) return next();
+
+  const previousRequest = apiRequestQueue;
+  let releaseRequest;
+  apiRequestQueue = new Promise(resolve => {
+    releaseRequest = resolve;
+  });
+  await previousRequest;
+
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    releaseRequest();
+  };
+  try {
+    await require("./services/store").loadStore(demoStore);
+  } catch (error) {
+    release();
+    return next(error);
+  }
+  res.once("finish", release);
+  res.once("close", release);
+  next();
+});
+
 app.get("/api/health", (req, res) => {
-  res.json({ success: true, message: "DineIn Royal API is healthy", timestamp: new Date().toISOString() });
+  res.json({ success: true, message: "Dineora API is healthy", timestamp: new Date().toISOString() });
 });
 
 app.use("/api/auth", authRoutes);
 app.use("/api/support", supportRoutes);
+app.use("/api", ticketRoutes);
 
 app.get("/api/hotels/featured", (req, res) => {
   const featuredHotels = demoStore.hotels
@@ -79,7 +111,8 @@ app.get("/api/hotels/featured", (req, res) => {
       return res.status(400).json({ success: false, message: "Enter valid positive budget and preparation limits." });
     }
     const recommendations = demoStore.menuItems
-      .filter(item => item.isAvailable && Number(item.discountPrice || item.price) <= maxPrice && item.preparationTime <= maxPrep &&
+      .filter(item => item.isAvailable && (item.stockQuantity == null || Number(item.stockQuantity) > 0) &&
+        Number(item.discountPrice || item.price) <= maxPrice && item.preparationTime <= maxPrep &&
         (!cuisine || item.category.toLowerCase() === cuisine) &&
         (!keyword || `${item.foodName} ${item.category} ${item.description}`.toLowerCase().includes(keyword)) &&
         demoStore.hotels.some(hotel => hotel._id === item.hotelId && hotel.approvalStatus === "APPROVED" && hotel.isActive))
@@ -99,7 +132,7 @@ app.get("/api/hotels/featured", (req, res) => {
     const search = String(req.query.search || "").toLowerCase();
     const items = demoStore.menuItems.filter(item =>
       (!search || `${item.foodName} ${item.category}`.toLowerCase().includes(search)) &&
-      item.isAvailable &&
+      item.isAvailable && (item.stockQuantity == null || Number(item.stockQuantity) > 0) &&
       demoStore.hotels.some(hotel => hotel._id === item.hotelId && hotel.approvalStatus === "APPROVED" && hotel.isActive)
     ).map(item => ({
       ...item,
@@ -111,7 +144,9 @@ app.get("/api/hotels/featured", (req, res) => {
   app.get("/api/menu/hotel/:hotelId", (req, res) => {
     const hotel = demoStore.hotels.find(item => item._id === req.params.hotelId && item.approvalStatus === "APPROVED" && item.isActive);
     if (!hotel) return res.status(404).json({ success: false, message: "Restaurant not found." });
-    const items = demoStore.menuItems.filter(item => item.hotelId === req.params.hotelId && item.isAvailable);
+    const items = demoStore.menuItems.filter(item =>
+      item.hotelId === req.params.hotelId && item.isAvailable && (item.stockQuantity == null || Number(item.stockQuantity) > 0)
+    );
     res.json({ success: true, data: items });
   });
 
@@ -214,6 +249,24 @@ app.get("/api/hotels/featured", (req, res) => {
     });
   });
 
+  app.delete("/api/admin/hotels/:hotelId", requireAuth, requireRole("SUPER_ADMIN"), async (req, res, next) => {
+    try {
+      const result = await deleteHotel(req.params.hotelId);
+      if (!result) return res.status(404).json({ success: false, message: "Hotel not found." });
+      res.json({
+        success: true,
+        message: "Hotel deleted. Historical orders, reservations, payments, and support tickets were retained.",
+        data: {
+          hotelId: result.hotel._id,
+          removedMenuItems: result.removedMenuItems,
+          removedTables: result.removedTables
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/api/admin/documents/:filename", requireAuth, requireRole("SUPER_ADMIN"), async (req, res, next) => {
     const fileName = req.params.filename;
     if (!/^[a-f0-9-]+\.(pdf|jpe?g|png)$/i.test(fileName)) {
@@ -222,6 +275,14 @@ app.get("/api/hotels/featured", (req, res) => {
     try {
       const localDocumentExists = demoStore.hotels.some(hotel => hotel.documents?.some(document => document.fileUrl === `/api/admin/documents/${fileName}`));
       if (!localDocumentExists) return res.status(404).json({ success: false, message: "Document not found." });
+      if (process.env.VERCEL === "1") {
+        const document = await require("./services/documentStore").getDocument(fileName);
+        if (!document) return res.status(404).json({ success: false, message: "Document not found." });
+        return res
+          .type(document.mime_type)
+          .set("Content-Disposition", `inline; filename="${path.basename(fileName)}"`)
+          .send(document.content);
+      }
       res.sendFile(path.join(__dirname, "uploads", fileName), error => {
         if (error && !res.headersSent) next(error);
       });
@@ -278,7 +339,7 @@ app.get("/api/hotels/featured", (req, res) => {
 
   app.use("/api", platformRoutes);
 
-const frontendPath = path.join(__dirname, "..", "frontend");
+const frontendPath = path.join(__dirname, "..", "frontend", "dist");
 app.use(express.static(frontendPath));
 
 app.get("/{*splat}", (req, res, next) => {

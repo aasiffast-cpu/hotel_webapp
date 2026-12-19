@@ -1,28 +1,47 @@
-let orderTrackingSocket = null;
 let locationWatchId = null;
 let locationOrderId = null;
+let locationRevocationPending = null;
 let latestLocationFix = null;
 let lastLocationSentAt = 0;
-let trackingTimer = null;
+let orderRefreshTimer = null;
+let seatingTimer = null;
+let activeExpectedReleaseAt = null;
+let trackingLoadPromise = null;
 
 const supportBotScript = document.createElement("script");
 supportBotScript.src = "/assets/js/support-bot.js";
 document.body.append(supportBotScript);
 
-function sendCurrentLocation() {
-  if (!orderTrackingSocket?.connected || !latestLocationFix) return;
-  orderTrackingSocket.emit("location:update", latestLocationFix, result => {
-    const status = document.querySelector("#locationSharingMessage");
-    if (!status) return;
-    status.textContent = result?.success
-      ? `Sharing live location with this restaurant (accuracy ±${Math.round(latestLocationFix.accuracy)} m).`
-      : result?.message || "The restaurant could not receive your location.";
-  });
+async function sendCurrentLocation() {
+  if (!locationOrderId || !latestLocationFix) return;
+  const status = document.querySelector("#locationSharingMessage");
+  try {
+    const response = await fetch(`/api/orders/${encodeURIComponent(locationOrderId)}/location`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(latestLocationFix)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.message || "The restaurant could not receive your location.");
+    if (status && !result.data?.throttled) {
+      status.textContent = `Sharing live location with this restaurant (accuracy ±${Math.round(latestLocationFix.accuracy)} m).`;
+    }
+  } catch (error) {
+    if (status) status.textContent = error.message || "The restaurant could not receive your location.";
+  }
 }
 
 function stopLocationSharing(notifyServer = true) {
+  const orderId = locationOrderId;
   if (locationWatchId !== null && navigator.geolocation) navigator.geolocation.clearWatch(locationWatchId);
-  if (notifyServer && orderTrackingSocket && locationOrderId) orderTrackingSocket.emit("location:stop", locationOrderId);
+  if (notifyServer && orderId) {
+    fetch(`/api/orders/${encodeURIComponent(orderId)}/location`, {
+      method: "DELETE",
+      credentials: "include",
+      keepalive: true
+    }).catch(() => {});
+  }
   locationWatchId = null;
   locationOrderId = null;
   latestLocationFix = null;
@@ -43,17 +62,37 @@ function startLocationSharing(order) {
   stopButton.hidden = false;
   stopButton.onclick = () => {
     stopLocationSharing(false);
-    orderTrackingSocket.emit("location:revoke", order._id);
+    locationRevocationPending = order._id;
     stopButton.hidden = true;
-    status.textContent = "You stopped sharing your location for this order.";
+    fetch(`/api/orders/${encodeURIComponent(order._id)}/location/revoke`, {
+      method: "POST",
+      credentials: "include"
+    }).then(async response => {
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || "Could not stop location sharing.");
+      locationRevocationPending = null;
+      status.textContent = "You stopped sharing your location for this order.";
+    }).catch(error => {
+      locationRevocationPending = null;
+      stopButton.hidden = false;
+      status.textContent = error.message || "Could not stop location sharing.";
+    });
   };
+  if (locationRevocationPending === order._id) {
+    status.textContent = "Stopping location sharing...";
+    return;
+  }
+  if (locationOrderId && locationOrderId !== order._id) stopLocationSharing();
+  if (locationWatchId !== null) {
+    status.textContent = latestLocationFix
+      ? `Sharing live location with this restaurant (accuracy ±${Math.round(latestLocationFix.accuracy)} m).`
+      : "Waiting for your browser's location permission...";
+    return;
+  }
   if (!navigator.geolocation) {
     status.textContent = "This browser does not support live location. Your order is not affected.";
     return;
   }
-  if (!orderTrackingSocket) return;
-  if (locationOrderId && locationOrderId !== order._id) stopLocationSharing();
-  if (locationWatchId !== null) return;
   status.textContent = "Waiting for your browser's location permission...";
   locationOrderId = order._id;
   locationWatchId = navigator.geolocation.watchPosition(position => {
@@ -64,19 +103,23 @@ function startLocationSharing(order) {
       accuracy: position.coords.accuracy
     };
     const now = Date.now();
-    if (orderTrackingSocket.connected && now - lastLocationSentAt >= 5000) {
+    if (now - lastLocationSentAt >= 5000) {
       lastLocationSentAt = now;
       status.textContent = "Sending your live location...";
       sendCurrentLocation();
     } else {
-      status.textContent = "Location permission granted. Connecting to the restaurant...";
+      status.textContent = "Location permission granted. Sending your location shortly...";
     }
   }, error => {
     if (locationWatchId !== null) navigator.geolocation.clearWatch(locationWatchId);
     locationWatchId = null;
     locationOrderId = null;
     latestLocationFix = null;
-    if (orderTrackingSocket.connected) orderTrackingSocket.emit("location:stop", order._id);
+    fetch(`/api/orders/${encodeURIComponent(order._id)}/location`, {
+      method: "DELETE",
+      credentials: "include",
+      keepalive: true
+    }).catch(() => {});
     status.textContent = error.code === error.PERMISSION_DENIED
       ? "Location permission was denied. Your order is not affected."
       : "Unable to get your location right now. Your order is not affected.";
@@ -130,7 +173,7 @@ async function loadHotelDetails() {
   const hotel = result.data;
   document.querySelector("#hotelHero").innerHTML = `
     <div class="restaurant-image" style="height:300px;border-radius:18px"><img src="${escapeText(hotel.coverImage)}" alt="${escapeText(hotel.hotelName)}"></div>
-    <div class="mt-4"><span class="section-kicker">${escapeText(hotel.city)}</span><h1 style="font-family:Poppins;color:#172B4D">${escapeText(hotel.hotelName)}</h1><p class="text-secondary">${escapeText(hotel.description || "")}</p><p><i class="bi bi-geo-alt text-warning"></i> ${escapeText(hotel.address)}, ${escapeText(hotel.city)}</p><p class="text-success"><i class="bi bi-clock"></i> Estimated wait ${hotel.estimatedWait.min}–${hotel.estimatedWait.max} minutes</p></div>`;
+    <div class="mt-4"><span class="section-kicker">${escapeText(hotel.city)}</span><h1 style="font-family:Poppins;color:#171411">${escapeText(hotel.hotelName)}</h1><p class="text-secondary">${escapeText(hotel.description || "")}</p><p><i class="bi bi-geo-alt text-warning"></i> ${escapeText(hotel.address)}, ${escapeText(hotel.city)}</p><p class="text-success"><i class="bi bi-clock"></i> Estimated wait ${hotel.estimatedWait.min}–${hotel.estimatedWait.max} minutes</p></div>`;
   document.querySelector("#hotelMenu").innerHTML = hotel.menu.map(item => `
     <div class="col-md-6 col-lg-4">
       <article class="restaurant-card">
@@ -207,18 +250,27 @@ async function setupCheckout() {
   const groupCheckbox = document.querySelector("#groupOrderEnabled");
   const groupSizeWrap = document.querySelector("#groupSizeWrap");
   groupCheckbox.addEventListener("change", () => { groupSizeWrap.hidden = !groupCheckbox.checked; });
-  document.querySelector("#orderType").addEventListener("change", async event => {
+  const orderType = document.querySelector("#orderType");
+  const deliveryAddress = document.querySelector("#deliveryAddress");
+  const deliveryAddressWrap = document.querySelector("#deliveryAddressWrap");
+  async function updateOrderType() {
     const tableSelect = document.querySelector("#tableSelect");
     const tableWrap = document.querySelector("#tableWrap");
-    if (event.target.value !== "DINE_IN") {
+    deliveryAddress.required = orderType.value === "DELIVERY";
+    deliveryAddressWrap.hidden = orderType.value !== "DELIVERY";
+    if (orderType.value === "DINE_IN") {
+      const response = await fetch(`/api/tables/available/${encodeURIComponent(cart.hotelId)}`);
+      const result = await response.json();
+      tableSelect.innerHTML = result.data.map(table => `<option value="${escapeText(table._id)}">${escapeText(table.tableNumber)} · ${table.capacity} seats · ${escapeText(table.tableType)}</option>`).join("");
+      tableWrap.hidden = false;
+    } else {
       tableWrap.hidden = true;
-      return;
     }
-    const response = await fetch(`/api/tables/available/${encodeURIComponent(cart.hotelId)}`);
-    const result = await response.json();
-    tableSelect.innerHTML = result.data.map(table => `<option value="${escapeText(table._id)}">${escapeText(table.tableNumber)} · ${table.capacity} seats · ${escapeText(table.tableType)}</option>`).join("");
-    tableWrap.hidden = false;
-  });
+  }
+  orderType.addEventListener("change", () => updateOrderType().catch(error => {
+    document.querySelector("#checkoutMessage").textContent = error.message || "Unable to load order options.";
+  }));
+  await updateOrderType();
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const alert = document.querySelector("#checkoutMessage");
@@ -231,6 +283,7 @@ async function setupCheckout() {
         items: cart.items,
         orderType: document.querySelector("#orderType").value,
         tableId: document.querySelector("#tableSelect").value || null,
+        deliveryAddress: deliveryAddress.value.trim(),
         shareLiveLocation: document.querySelector("#shareLiveLocation").checked,
         groupSize: groupCheckbox.checked ? Number(document.querySelector("#groupSize").value) : 1
       })
@@ -271,13 +324,27 @@ if (document.querySelector("#cartContent")) renderCart();
 if (document.querySelector("#checkoutForm")) setupCheckout();
 if (document.querySelector("#ordersList")) loadOrders();
 
-async function loadOrderTracking() {
+function loadOrderTracking() {
+  if (!trackingLoadPromise) {
+    trackingLoadPromise = renderOrderTracking().finally(() => {
+      trackingLoadPromise = null;
+    });
+  }
+  return trackingLoadPromise;
+}
+
+function updateSeatingTimer() {
+  const timer = document.querySelector("#seatingTimer");
+  if (!timer || !activeExpectedReleaseAt) return;
+  const remaining = new Date(activeExpectedReleaseAt).getTime() - Date.now();
+  timer.textContent = remaining > 0
+    ? `${Math.floor(remaining / 60000)}m ${Math.floor((remaining % 60000) / 1000)}s remaining · expected release ${new Date(activeExpectedReleaseAt).toLocaleTimeString()}`
+    : "Seating time has elapsed. Please check with hotel staff; the table will not be released automatically.";
+}
+
+async function renderOrderTracking() {
   const host = document.querySelector("#trackingContent");
   if (!host) return;
-  if (trackingTimer !== null) {
-    window.clearInterval(trackingTimer);
-    trackingTimer = null;
-  }
   const orderId = new URLSearchParams(location.search).get("id");
   if (!orderId) {
     host.textContent = "Choose an order from My Orders to track it.";
@@ -290,7 +357,15 @@ async function loadOrderTracking() {
     return;
   }
   const order = result.data;
-  const steps = [
+  const steps = order.orderType === "DELIVERY" ? [
+    ["CONFIRMED", "Order placed and payment verified"],
+    ["ACCEPTED", "Restaurant accepted your order"],
+    ["PREPARING", "Kitchen started preparing"],
+    ["READY", "Food is ready"],
+    ["OUT_FOR_DELIVERY", "Rider is on the way"],
+    ["DELIVERED", "Order delivered"],
+    ["COMPLETED", "Order completed"]
+  ] : [
     ["CONFIRMED", "Order placed and payment verified"],
     ["ACCEPTED", "Restaurant accepted your order"],
     ["PREPARING", "Kitchen started preparing"],
@@ -298,53 +373,41 @@ async function loadOrderTracking() {
     ["SERVED", order.orderType === "DINE_IN" ? "Served at your table" : "Collected for takeaway"],
     ["COMPLETED", "Order completed"]
   ];
-  const rank = { PAYMENT_PENDING: -1, CONFIRMED: 0, ACCEPTED: 1, PREPARING: 2, READY: 3, SERVED: 4, COMPLETED: 5, CANCELLED: -1 };
+  const rank = { PAYMENT_PENDING: -1, CONFIRMED: 0, ACCEPTED: 1, PREPARING: 2, READY: 3, OUT_FOR_DELIVERY: 4, DELIVERED: 5, SERVED: 4, COMPLETED: 6, CANCELLED: -1 };
   const activeRank = rank[order.status] ?? -1;
   const timeline = steps.map(([status, label], index) => `<div class="d-flex gap-3 align-items-start mb-3"><span class="rounded-circle d-grid place-items-center ${index <= activeRank ? "bg-success" : "bg-light border"}" style="width:28px;height:28px;color:${index <= activeRank ? "white" : "#758195"}">${index <= activeRank ? "✓" : index + 1}</span><div><strong>${label}</strong><div class="small text-secondary">${index < activeRank ? "Complete" : index === activeRank ? "Current status" : "Waiting"}</div></div></div>`).join("");
-  host.innerHTML = `<section class="panel p-4"><div class="d-flex justify-content-between align-items-start"><div><span class="section-kicker">Order status</span><h2 class="h4 mt-2">${escapeText(order.status.replaceAll("_", " "))}</h2></div><span class="badge text-bg-primary">${escapeText(order.orderType.replaceAll("_", " "))}</span></div><p class="text-secondary">${order.items.map(item => `${escapeText(item.name)} × ${item.quantity}`).join(", ")}</p><div class="my-4">${timeline}</div><div class="row g-3"><div class="col-md-6"><div class="border rounded-3 p-3"><small class="text-secondary d-block">Estimated food ready</small><strong>${order.estimatedReadyAt ? new Date(order.estimatedReadyAt).toLocaleString() : "Starts after the restaurant accepts and prepares"}</strong></div></div><div class="col-md-6"><div class="border rounded-3 p-3"><small class="text-secondary d-block">Table seating timer</small><strong id="seatingTimer">${order.expectedReleaseAt ? "Calculating..." : "Begins when you are seated"}</strong></div></div></div><div class="alert alert-info mt-3">${order.tableNumber ? `Table ${escapeText(order.tableNumber)}` : "Takeaway order"} · Amount Rs. ${Number(order.totalAmount).toLocaleString()} · Payment ${escapeText(order.paymentStatus)}</div><div class="alert alert-secondary mb-0 d-flex justify-content-between align-items-center gap-3" role="status"><span id="locationSharingMessage">Location sharing is not active.</span><button id="stopLocationSharing" class="btn btn-sm btn-outline-secondary" type="button" hidden>Stop sharing</button></div></section>`;
-  if (order.expectedReleaseAt) {
-    const timer = document.querySelector("#seatingTimer");
-    const update = () => {
-      const remaining = new Date(order.expectedReleaseAt).getTime() - Date.now();
-      timer.textContent = remaining > 0
-        ? `${Math.floor(remaining / 60000)}m ${Math.floor((remaining % 60000) / 1000)}s remaining · expected release ${new Date(order.expectedReleaseAt).toLocaleTimeString()}`
-        : "Seating time has elapsed. Please check with hotel staff; the table will not be released automatically.";
-    };
-    update();
-    trackingTimer = window.setInterval(update, 1000);
+  const deliveryMap = order.deliveryRider?.location
+    ? `<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${order.deliveryRider.location.latitude},${order.deliveryRider.location.longitude}">Open rider live location</a><small class="text-secondary ms-2">Updated ${new Date(order.deliveryRider.location.updatedAt).toLocaleTimeString()}</small>`
+    : order.status === "OUT_FOR_DELIVERY" && order.deliveryRider
+      ? "<span class='text-secondary'>Waiting for the rider to share location…</span>"
+      : "";
+  const riderInfo = order.deliveryRider
+    ? `<div class="alert alert-success mt-3 mb-0"><strong>Rider: ${escapeText(order.deliveryRider.name)}</strong> · <a href="tel:${escapeText(order.deliveryRider.phone)}">${escapeText(order.deliveryRider.phone)}</a>${deliveryMap ? `<div class="mt-2">${deliveryMap}</div>` : ""}</div>`
+    : order.orderType === "DELIVERY" ? "<div class='alert alert-secondary mt-3 mb-0'>The restaurant will assign a delivery rider after accepting your order.</div>" : "";
+  const deliveryAddressInfo = order.deliveryAddress
+    ? `<p class="small text-secondary mb-3">Delivery address: ${escapeText(order.deliveryAddress)}</p>`
+    : "";
+  host.innerHTML = `<section class="panel p-4"><div class="d-flex justify-content-between align-items-start"><div><span class="section-kicker">Order status</span><h2 class="h4 mt-2">${escapeText(order.status.replaceAll("_", " "))}</h2></div><span class="badge text-bg-primary">${escapeText(order.orderType.replaceAll("_", " "))}</span></div>${deliveryAddressInfo}<p class="text-secondary">${order.items.map(item => `${escapeText(item.name)} × ${item.quantity}`).join(", ")}</p><div class="my-4">${timeline}</div><div class="row g-3"><div class="col-md-6"><div class="border rounded-3 p-3"><small class="text-secondary d-block">Estimated food ready</small><strong>${order.estimatedReadyAt ? new Date(order.estimatedReadyAt).toLocaleString() : "Starts after the restaurant accepts and prepares"}</strong></div></div><div class="col-md-6"><div class="border rounded-3 p-3"><small class="text-secondary d-block">Table seating timer</small><strong id="seatingTimer">${order.expectedReleaseAt ? "Calculating..." : "Begins when you are seated"}</strong></div></div></div><div class="alert alert-info mt-3">${order.tableNumber ? `Table ${escapeText(order.tableNumber)}` : order.orderType === "DELIVERY" ? "Home delivery" : "Takeaway order"} · Amount Rs. ${Number(order.totalAmount).toLocaleString()} · Payment ${escapeText(order.paymentStatus)}</div>${riderInfo}<div class="alert alert-secondary mt-3 mb-0 d-flex justify-content-between align-items-center gap-3" role="status"><span id="locationSharingMessage">Location sharing is not active.</span><button id="stopLocationSharing" class="btn btn-sm btn-outline-secondary" type="button" hidden>Stop sharing</button></div></section>`;
+  activeExpectedReleaseAt = order.expectedReleaseAt || null;
+  if (activeExpectedReleaseAt) {
+    updateSeatingTimer();
+    if (seatingTimer === null) seatingTimer = window.setInterval(updateSeatingTimer, 1000);
+  } else if (seatingTimer !== null) {
+    window.clearInterval(seatingTimer);
+    seatingTimer = null;
   }
-  if (window.io) {
-    if (!orderTrackingSocket) {
-      orderTrackingSocket = window.io();
-      orderTrackingSocket.on("connect", () => {
-        if (latestLocationFix && locationOrderId) {
-          lastLocationSentAt = Date.now();
-          sendCurrentLocation();
-        }
-      });
-      orderTrackingSocket.on("connect_error", () => {
-        const status = document.querySelector("#locationSharingMessage");
-        if (status && locationOrderId) status.textContent = "Live location connection failed. Your order is not affected.";
-      });
-      orderTrackingSocket.on("disconnect", () => {
-        const status = document.querySelector("#locationSharingMessage");
-        if (status && locationOrderId) status.textContent = "Live location connection lost. Reconnecting...";
-      });
-      orderTrackingSocket.on("order:update", updateOrder => {
-        if (updateOrder._id === order._id) loadOrderTracking();
-      });
-      const profileResponse = await fetch("/api/auth/profile", { credentials: "include" });
-      if (profileResponse.ok) {
-        const profile = await profileResponse.json();
-        orderTrackingSocket.emit("join:consumer", profile.data.user.id);
-      }
-    }
-    startLocationSharing(order);
-  }
+  startLocationSharing(order);
 }
 
-if (document.querySelector("#trackingContent")) loadOrderTracking();
-window.addEventListener("pagehide", () => stopLocationSharing());
+if (document.querySelector("#trackingContent")) {
+  loadOrderTracking();
+  orderRefreshTimer = window.setInterval(loadOrderTracking, 5000);
+}
+window.addEventListener("pagehide", () => {
+  if (orderRefreshTimer !== null) window.clearInterval(orderRefreshTimer);
+  if (seatingTimer !== null) window.clearInterval(seatingTimer);
+  stopLocationSharing();
+});
 
 async function loadPaymentAmounts() {
   const total = document.querySelector("#paymentTotal");

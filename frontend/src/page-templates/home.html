@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#171411">
+  <title>Dineora - Discover, Dine, Delight</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="/assets/css/main.css" rel="stylesheet">
+  <link href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet">
+  <link href="/assets/css/location-picker.css" rel="stylesheet">
+</head>
+<body>
+  <header class="site-header">
+    <nav class="navbar navbar-expand-lg container-xl" aria-label="Main navigation">
+      <a class="navbar-brand royal-brand" href="/">
+        <span class="brand-mark">D</span>
+        <span>Dineora</span>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#mainNav" aria-controls="mainNav" aria-expanded="false" aria-label="Toggle navigation">
+        <span class="navbar-toggler-icon"></span>
+      </button>
+      <div class="collapse navbar-collapse" id="mainNav">
+        <ul class="navbar-nav ms-auto align-items-lg-center gap-lg-2">
+          <li class="nav-item"><a class="nav-link active" href="/">Home</a></li>
+          <li class="nav-item"><a class="nav-link" href="#restaurants">Restaurants</a></li>
+          <li class="nav-item"><a class="nav-link" href="/pages/taste-match.html">Taste Match</a></li>
+          <li class="nav-item"><a class="nav-link" href="/pages/reservations.html">Royal Moments</a></li>
+          <li class="nav-item"><a class="nav-link" href="#how-it-works">How it works</a></li>
+          <li class="nav-item"><a class="btn btn-outline-royal" href="/pages/cart.html"><i class="bi bi-bag"></i> Cart</a></li>
+          <li class="nav-item ms-lg-2"><a class="btn btn-outline-royal" href="/pages/owner-register.html">Partner with us</a></li>
+          <li class="nav-item"><a class="btn btn-royal" href="/pages/login.html">Sign in</a></li>
+        </ul>
+      </div>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero-section">
+      <div class="container-xl">
+        <div class="row align-items-center min-vh-hero">
+          <div class="col-lg-7">
+            <div class="hero-copy">
+              <span class="eyebrow"><i class="bi bi-stars"></i> One table. Endless choices.</span>
+              <h1>Good food deserves <span>the perfect moment.</span></h1>
+              <p class="hero-lead">Discover trusted restaurants, reserve your table, and order ahead—beautifully simple.</p>
+
+              <form class="discovery-form" id="discoveryForm">
+                <div data-location-picker="home"></div>
+                <div class="search-divider"></div>
+                <div class="search-field search-field-wide">
+                  <i class="bi bi-search"></i>
+                  <label for="foodInput" class="visually-hidden">Search food or restaurant</label>
+                  <input id="foodInput" type="text" placeholder="Restaurant or dish">
+                </div>
+                <button class="btn btn-search" type="submit">Find <i class="bi bi-arrow-right"></i></button>
+              </form>
+
+              <div class="hero-trust">
+                <span><i class="bi bi-geo-alt"></i> Discover nearby</span>
+                <span><i class="bi bi-calendar2-check"></i> Reserve a table</span>
+                <span><i class="bi bi-bag-check"></i> Order your way</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="col-lg-5 d-none d-lg-block">
+            <div class="hero-visual">
+              <div class="hero-image-wrap">
+                <img src="https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=1100&q=90" alt="Elegant restaurant dining table">
+              </div>
+              <div class="floating-card table-card">
+                <div class="floating-icon"><i class="bi bi-grid-3x3-gap"></i></div>
+                <div><small>Plan your visit</small><strong>Reserve a table</strong></div>
+              </div>
+              <div class="floating-card ready-card">
+                <div class="floating-icon success"><i class="bi bi-check2"></i></div>
+                <div><small>Stay in the know</small><strong>Track your order</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="category-section">
+      <div class="container-xl">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">Explore by craving</span>
+            <h2>What are you in the mood for?</h2>
+          </div>
+          <a href="/pages/food-search.html" class="text-link">View all <i class="bi bi-arrow-right"></i></a>
+        </div>
+        <div class="category-grid" id="categoryGrid">
+          <a class="category-card" href="/pages/food-search.html?category=biryani"><span class="category-icon"><i class="bi bi-bowl-hot"></i></span><strong>Pakistani</strong><small>Biryani &amp; more</small></a>
+          <a class="category-card" href="/pages/food-search.html?category=fast-food"><span class="category-icon orange"><i class="bi bi-lightning-charge"></i></span><strong>Fast Food</strong><small>Burgers &amp; quick bites</small></a>
+          <a class="category-card" href="/pages/food-search.html?category=pizza"><span class="category-icon yellow"><i class="bi bi-circle-square"></i></span><strong>Pizza</strong><small>Fresh from the oven</small></a>
+          <a class="category-card" href="/pages/food-search.html?category=bbq"><span class="category-icon red"><i class="bi bi-fire"></i></span><strong>BBQ</strong><small>Favorites from the grill</small></a>
+          <a class="category-card" href="/pages/food-search.html?category=chinese"><span class="category-icon green"><i class="bi bi-box-seam"></i></span><strong>Chinese</strong><small>Noodles &amp; more</small></a>
+          <a class="category-card" href="/pages/food-search.html?category=drinks"><span class="category-icon blue"><i class="bi bi-cup-straw"></i></span><strong>Drinks</strong><small>Juices &amp; coolers</small></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="restaurant-section" id="restaurants">
+      <div class="container-xl">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">Handpicked for you</span>
+            <h2 id="restaurantHeading">Popular restaurants</h2>
+          </div>
+          <a href="/pages/hotels.html" class="text-link">Explore all <i class="bi bi-arrow-right"></i></a>
+        </div>
+        <div class="row g-4" id="restaurantGrid" aria-live="polite">
+          <div class="col-12 text-center py-5">
+            <div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading restaurants</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="experiences-section">
+      <div class="container-xl">
+        <div class="section-heading">
+          <div>
+            <span class="section-kicker">More than a meal</span>
+            <h2>Make dining your own.</h2>
+          </div>
+          <a href="/pages/hotels.html" class="text-link">Start exploring <i class="bi bi-arrow-right"></i></a>
+        </div>
+        <div class="experience-grid">
+          <a class="experience-card taste-card" href="/pages/taste-match.html">
+            <span class="experience-icon"><i class="bi bi-stars"></i></span>
+            <span class="experience-label">Find your favorite</span>
+            <h3>Smart Taste Match</h3>
+            <p>Discover dishes by cuisine, budget, prep time, or the flavors you love.</p>
+            <span class="experience-link">Find a match <i class="bi bi-arrow-up-right"></i></span>
+          </a>
+          <a class="experience-card moments-card" href="/pages/reservations.html">
+            <span class="experience-icon"><i class="bi bi-gift"></i></span>
+            <span class="experience-label">Celebrate together</span>
+            <h3>Royal Moments</h3>
+            <p>Plan a birthday, anniversary, or proposal when you reserve a table.</p>
+            <span class="experience-link">Plan a moment <i class="bi bi-arrow-up-right"></i></span>
+          </a>
+          <a class="experience-card dining-card" href="/pages/hotels.html">
+            <span class="experience-icon"><i class="bi bi-shop"></i></span>
+            <span class="experience-label">Your next table awaits</span>
+            <h3>Explore restaurants</h3>
+            <p>Browse places around you, check out their menus, and choose how to dine.</p>
+            <span class="experience-link">Browse restaurants <i class="bi bi-arrow-up-right"></i></span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <section class="how-section" id="how-it-works">
+      <div class="container-xl">
+        <div class="how-panel">
+          <div class="row align-items-center">
+            <div class="col-lg-4">
+              <span class="section-kicker">Simple & seamless</span>
+              <h2>From craving to table in three steps.</h2>
+            </div>
+            <div class="col-lg-8">
+              <div class="steps-grid">
+                <div class="step"><span>01</span><div class="step-icon"><i class="bi bi-search"></i></div><h3>Discover</h3><p>Find the right place and dish.</p></div>
+                <div class="step"><span>02</span><div class="step-icon"><i class="bi bi-calendar2-check"></i></div><h3>Reserve</h3><p>Choose an available table.</p></div>
+                <div class="step"><span>03</span><div class="step-icon"><i class="bi bi-bag-check"></i></div><h3>Enjoy</h3><p>Pay securely and track your order.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container-xl">
+      <div class="footer-main">
+        <a class="navbar-brand royal-brand footer-brand" href="/">
+          <span class="brand-mark">D</span>
+          <span>Dineora</span>
+        </a>
+        <p>Exceptional dining, thoughtfully connected.</p>
+      </div>
+      <div class="footer-bottom"><span>© 2026 Dineora</span><div><a href="/pages/about.html">About</a><a href="/pages/contact.html">Contact</a><a href="/pages/owner-register.html">Partner with us</a></div></div>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+  <script src="/assets/js/location-picker.js"></script>
+  <script src="/assets/js/main.js"></script>
+  <script src="/assets/js/cart-ui.js"></script>
+<script defer src="/assets/js/i18n.js"></script></body>
+</html>

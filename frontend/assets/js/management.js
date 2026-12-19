@@ -1,6 +1,3 @@
-const ownerOrderLocations = new Map();
-let ownerOrderSocket = null;
-
 function safe(value) {
   return String(value ?? "").replace(/[&<>"']/g, character => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -28,7 +25,21 @@ async function loadOwnerMenu() {
   if (!list) return;
   try {
     const result = await request("/api/owner/menu");
-    list.innerHTML = result.data.map(item => `<tr><td>${safe(item.foodName)}</td><td>${safe(item.category)}</td><td>Rs. ${Number(item.price).toLocaleString()}</td><td>${item.preparationTime} min</td><td><span class="badge text-bg-${item.isAvailable ? "success" : "secondary"}">${item.isAvailable ? "Available" : "Unavailable"}</span></td><td><button class="btn btn-sm btn-outline-primary me-1" data-toggle="${safe(item._id)}">${item.isAvailable ? "Disable" : "Enable"}</button><button class="btn btn-sm btn-outline-danger" data-delete="${safe(item._id)}">Delete</button></td></tr>`).join("") || "<tr><td colspan='6' class='text-center text-secondary py-4'>No menu items. Add your first dish.</td></tr>";
+    list.innerHTML = result.data.map(item => `<tr><td>${safe(item.foodName)}</td><td>${safe(item.category)}</td><td>Rs. ${Number(item.price).toLocaleString()}</td><td>${item.preparationTime} min</td><td><span class="badge text-bg-${item.isAvailable ? "success" : "secondary"}">${item.isAvailable ? "Available" : "Unavailable"}</span></td><td><div class="input-group input-group-sm"><input class="form-control" type="number" min="0" max="100000" placeholder="Unlimited" value="${item.stockQuantity == null ? "" : Number(item.stockQuantity)}" data-stock="${safe(item._id)}" aria-label="Stock quantity for ${safe(item.foodName)}"><button class="btn btn-outline-secondary" data-save-stock="${safe(item._id)}">Save</button></div></td><td><button class="btn btn-sm btn-outline-primary me-1" data-toggle="${safe(item._id)}">${item.isAvailable ? "Disable" : "Enable"}</button><button class="btn btn-sm btn-outline-danger" data-delete="${safe(item._id)}">Delete</button></td></tr>`).join("") || "<tr><td colspan='7' class='text-center text-secondary py-4'>No menu items. Add your first dish.</td></tr>";
+    list.querySelectorAll("[data-save-stock]").forEach(button => button.addEventListener("click", async () => {
+      try {
+        const input = button.closest("tr").querySelector("[data-stock]");
+        const value = input.value.trim();
+        await request(`/api/owner/menu/${encodeURIComponent(button.dataset.saveStock)}`, {
+          method: "PUT",
+          body: JSON.stringify({ stockQuantity: value === "" ? null : Number(value) })
+        });
+        showMessage(document.querySelector("#managementMessage"), "Stock quantity updated.");
+        await loadOwnerMenu();
+      } catch (error) {
+        showMessage(document.querySelector("#managementMessage"), error.message, true);
+      }
+    }));
     list.querySelectorAll("[data-toggle]").forEach(button => button.addEventListener("click", async () => {
       try {
         const item = result.data.find(entry => entry._id === button.dataset.toggle);
@@ -60,6 +71,8 @@ document.querySelector("#menuForm")?.addEventListener("submit", async event => {
   const data = Object.fromEntries(new FormData(form).entries());
   data.price = Number(data.price);
   data.preparationTime = Number(data.preparationTime);
+  if (data.stockQuantity === "") data.stockQuantity = null;
+  else data.stockQuantity = Number(data.stockQuantity);
   try {
     const result = await request("/api/owner/menu", { method: "POST", body: JSON.stringify(data) });
     showMessage(message, result.message);
@@ -104,14 +117,19 @@ document.querySelector("#tableForm")?.addEventListener("submit", async event => 
   }
 });
 
+const deliveryTrackingLinks = new Map();
+
 async function loadOwnerOrders() {
   const list = document.querySelector("#ownerOrderList");
   if (!list) return;
   try {
     const result = await request("/api/owner/orders");
-    const actions = { CONFIRMED: ["ACCEPTED", "CANCELLED"], ACCEPTED: ["PREPARING", "CANCELLED"], PREPARING: ["READY"], READY: ["SERVED", "COMPLETED"], SERVED: ["COMPLETED"] };
+    const actions = { CONFIRMED: ["ACCEPTED", "CANCELLED"], ACCEPTED: ["PREPARING", "CANCELLED"], PREPARING: ["READY"], READY: ["SERVED", "COMPLETED"], OUT_FOR_DELIVERY: ["DELIVERED", "COMPLETED"], DELIVERED: ["COMPLETED"], SERVED: ["COMPLETED"] };
     list.innerHTML = result.data.map(order => {
-      const location = ownerOrderLocations.get(order._id);
+      const orderActions = order.orderType === "DELIVERY" && order.status === "READY"
+        ? ["OUT_FOR_DELIVERY"]
+        : actions[order.status] || [];
+      const location = order.liveLocation;
       const locationContent = location
         ? `<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps?q=${location.latitude},${location.longitude}">Open live location on map</a><span class="small text-secondary ms-2">±${Math.round(location.accuracy)} m · updated ${new Date(location.updatedAt).toLocaleTimeString()}</span>`
         : order.locationSharingEnabled && !["COMPLETED", "CANCELLED"].includes(order.status)
@@ -120,8 +138,35 @@ async function loadOwnerOrders() {
       const groupSummary = order.groupOrder
         ? `<p class="small text-primary mb-2">Equal split · ${order.groupOrder.membersJoined}/${order.groupOrder.requiredMembers} joined · ${order.groupOrder.membersPaid}/${order.groupOrder.requiredMembers} paid</p>`
         : "";
-      return `<article class="panel p-3 mb-3"><div class="d-flex justify-content-between align-items-start"><div><strong>Order ${safe(order._id.slice(-8))}</strong><p class="text-secondary small mb-1">${safe(order.consumer)} · ${safe(order.orderType)}</p></div><span class="badge text-bg-primary">${safe(order.status.replaceAll("_", " "))}</span></div><p class="small">${order.items.map(item => `${safe(item.name)} × ${item.quantity}`).join(", ")}</p>${groupSummary}${locationContent ? `<div class="small mb-2"><i class="bi bi-geo-alt text-danger me-1"></i>${locationContent}</div>` : ""}<div class="d-flex justify-content-between align-items-center"><strong>Rs. ${Number(order.totalAmount).toLocaleString()}</strong><div>${(actions[order.status] || []).map(status => `<button class="btn btn-sm btn-${status === "CANCELLED" ? "outline-danger" : "outline-primary"} ms-1" data-order="${safe(order._id)}" data-status="${status}">${status.replaceAll("_", " ")}</button>`).join("")}</div></div></article>`;
+      const deliveryUrl = deliveryTrackingLinks.get(order._id);
+      const deliveryPanel = order.orderType === "DELIVERY"
+        ? `<div class="border rounded-3 p-3 mt-3"><div class="small mb-2"><strong>Delivery address:</strong> ${safe(order.deliveryAddress || "")}</div>${order.deliveryRider ? `<p class="small mb-2">Assigned rider: ${safe(order.deliveryRider.name)} · ${safe(order.deliveryRider.phone)}</p>` : ""}<form class="row g-2 align-items-end" data-rider-form="${safe(order._id)}"><div class="col-sm-4"><label class="form-label small">Rider name</label><input class="form-control form-control-sm" name="name" maxlength="100" value="${safe(order.deliveryRider?.name || "")}" required></div><div class="col-sm-4"><label class="form-label small">Rider phone</label><input class="form-control form-control-sm" name="phone" type="tel" maxlength="30" value="${safe(order.deliveryRider?.phone || "")}" required></div><div class="col-sm-4"><button class="btn btn-sm btn-outline-primary w-100">Assign / reassign rider</button></div></form>${deliveryUrl ? `<div class="input-group input-group-sm mt-2"><input class="form-control" readonly value="${safe(deliveryUrl)}" aria-label="Private rider tracking link"><button class="btn btn-outline-secondary" type="button" data-copy-link="${safe(order._id)}">Copy rider link</button></div>` : ""}</div>`
+        : "";
+      return `<article class="panel p-3 mb-3"><div class="d-flex justify-content-between align-items-start"><div><strong>Order ${safe(order._id.slice(-8))}</strong><p class="text-secondary small mb-1">${safe(order.consumer)} · ${safe(order.orderType)}</p></div><span class="badge text-bg-primary">${safe(order.status.replaceAll("_", " "))}</span></div><p class="small">${order.items.map(item => `${safe(item.name)} × ${item.quantity}`).join(", ")}</p>${groupSummary}${deliveryPanel}${locationContent ? `<div class="small mb-2 mt-2"><i class="bi bi-geo-alt text-danger me-1"></i>${locationContent}</div>` : ""}<div class="d-flex justify-content-between align-items-center mt-3"><strong>Rs. ${Number(order.totalAmount).toLocaleString()}</strong><div>${orderActions.map(status => `<button class="btn btn-sm btn-${status === "CANCELLED" ? "outline-danger" : "outline-primary"} ms-1" data-order="${safe(order._id)}" data-status="${status}">${status.replaceAll("_", " ")}</button>`).join("")}</div></div></article>`;
     }).join("") || "<p class='text-secondary'>New paid orders will appear here.</p>";
+    list.querySelectorAll("[data-rider-form]").forEach(form => form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form).entries());
+      try {
+        const assigned = await request(`/api/owner/orders/${encodeURIComponent(form.dataset.riderForm)}/delivery`, {
+          method: "POST",
+          body: JSON.stringify(data)
+        });
+        deliveryTrackingLinks.set(form.dataset.riderForm, new URL(assigned.data.trackingPath, window.location.origin).href);
+        showMessage(document.querySelector("#managementMessage"), assigned.message);
+        await loadOwnerOrders();
+      } catch (error) {
+        showMessage(document.querySelector("#managementMessage"), error.message, true);
+      }
+    }));
+    list.querySelectorAll("[data-copy-link]").forEach(button => button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(deliveryTrackingLinks.get(button.dataset.copyLink));
+        showMessage(document.querySelector("#managementMessage"), "Private rider link copied. Share it only with the assigned rider.");
+      } catch {
+        showMessage(document.querySelector("#managementMessage"), "Could not copy the link. Select the link text and copy it manually.", true);
+      }
+    }));
     list.querySelectorAll("[data-order]").forEach(button => button.addEventListener("click", async () => {
       try {
         await request(`/api/owner/orders/${encodeURIComponent(button.dataset.order)}/status`, { method: "PATCH", body: JSON.stringify({ status: button.dataset.status }) });
@@ -209,29 +254,7 @@ loadOwnerOrders();
 loadAdminApplications();
 loadOwnerReservations();
 
-if (document.querySelector("#ownerOrderList") && window.io) {
-  fetch("/api/hotels/owner/dashboard", { credentials: "include" })
-    .then(response => response.json())
-    .then(result => {
-      if (!result.success) throw new Error(result.message);
-      ownerOrderSocket = window.io();
-      ownerOrderSocket.on("connect", () => ownerOrderSocket.emit("join:hotel", result.data.hotel._id));
-      ownerOrderSocket.on("order:new", loadOwnerOrders);
-      ownerOrderSocket.on("location:current", locations => {
-        locations.forEach(location => ownerOrderLocations.set(location.orderId, location));
-        loadOwnerOrders();
-      });
-      ownerOrderSocket.on("location:update", location => {
-        ownerOrderLocations.set(location.orderId, location);
-        loadOwnerOrders();
-      });
-      ownerOrderSocket.on("location:ended", ({ orderId }) => {
-        ownerOrderLocations.delete(orderId);
-        loadOwnerOrders();
-      });
-      ownerOrderSocket.on("connect_error", () => {
-        showMessage(document.querySelector("#managementMessage"), "Live order updates are unavailable. Reload this page to reconnect.", true);
-      });
-    })
-    .catch(error => showMessage(document.querySelector("#managementMessage"), error.message, true));
+if (document.querySelector("#ownerOrderList")) {
+  const ownerOrderRefreshTimer = window.setInterval(loadOwnerOrders, 5000);
+  window.addEventListener("pagehide", () => window.clearInterval(ownerOrderRefreshTimer));
 }

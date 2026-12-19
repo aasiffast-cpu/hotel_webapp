@@ -5,21 +5,22 @@ const connectDatabase = require("../backend/config/db");
 const demoStore = require("../backend/services/demoStore");
 const { isDemoMode } = require("../backend/config/runtime");
 const { closeDatabase } = require("../backend/config/db");
+const { validateAdminPassword } = require("../backend/config/production");
 
 async function createAdmin() {
-  if (!isDemoMode()) await connectDatabase(demoStore);
-
-  const email = process.env.ADMIN_EMAIL;
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !password) throw new Error("ADMIN_EMAIL and ADMIN_PASSWORD are required.");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("ADMIN_EMAIL must be a valid email address.");
+  validateAdminPassword(password);
+  if (!isDemoMode()) await connectDatabase(demoStore);
 
   const passwordHash = await bcrypt.hash(password, 12);
-  const normalizedEmail = email.toLowerCase();
-  let admin = demoStore.users.find(user => user.email === normalizedEmail);
+  let admin = demoStore.users.find(user => user.email?.toLowerCase() === email);
   if (admin) {
-    Object.assign(admin, { name: "DineIn Royal Admin", phone: "0000000000", passwordHash, role: "SUPER_ADMIN", accountStatus: "ACTIVE" });
+    Object.assign(admin, { name: "Dineora Admin", phone: "0000000000", passwordHash, role: "SUPER_ADMIN", accountStatus: "ACTIVE" });
   } else {
-    admin = { _id: `user-${crypto.randomUUID()}`, name: "DineIn Royal Admin", email: normalizedEmail, phone: "0000000000", passwordHash, role: "SUPER_ADMIN", accountStatus: "ACTIVE" };
+    admin = { _id: `user-${crypto.randomUUID()}`, name: "Dineora Admin", email, phone: "0000000000", passwordHash, role: "SUPER_ADMIN", accountStatus: "ACTIVE" };
     demoStore.users.push(admin);
   }
   await demoStore.saveDemoStore();

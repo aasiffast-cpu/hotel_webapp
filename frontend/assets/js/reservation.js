@@ -27,7 +27,9 @@ async function loadAvailableTables() {
   if (!hotelId) return;
   const response = await fetch(`/api/tables/available/${encodeURIComponent(hotelId)}`);
   const result = await response.json();
-  document.querySelector("#reservationTable").innerHTML = result.data.map(table => `<option value="${reservationEscape(table._id)}">${reservationEscape(table.tableNumber)} · ${table.capacity} seats · ${reservationEscape(table.tableType)}</option>`).join("");
+  const tableSelect = document.querySelector("#reservationTable");
+  tableSelect.innerHTML = `<option value="">Select a suitable table</option>${result.data.map(table => `<option value="${reservationEscape(table._id)}">${reservationEscape(table.tableNumber)} · ${table.capacity} seats · ${reservationEscape(table.tableType)}</option>`).join("")}`;
+  tableSelect.required = !document.querySelector("#joinWaitlist").checked;
 }
 
 async function loadMyReservations() {
@@ -37,7 +39,22 @@ async function loadMyReservations() {
   if (response.status === 401) return location.assign("/pages/login.html");
   const result = await response.json();
   if (!response.ok) return reservationMessage(result.message, true);
-  host.innerHTML = result.data.map(reservation => `<article class="panel p-3 mb-2"><strong>${reservationEscape(reservation.hotel)} · ${reservationEscape(reservation.tableNumber)}</strong><p class="text-secondary mb-0">${new Date(reservation.reservationAt).toLocaleString()} · ${reservation.partySize} guests · ${reservationEscape(reservation.status)}</p>${reservation.experiencePackage ? `<div class="small mt-2"><strong>${reservationEscape(reservation.experiencePackage.name)}</strong> · Rs. ${Number(reservation.experiencePackage.price).toLocaleString()} · ${reservationEscape(reservation.experiencePackage.status)}</div>${reservation.experienceNote ? `<div class="small text-secondary">${reservationEscape(reservation.experienceNote)}</div>` : ""}` : ""}</article>`).join("") || "<p class='text-secondary'>No upcoming reservations.</p>";
+  host.innerHTML = result.data.map(reservation => `<article class="panel p-3 mb-2"><strong>${reservationEscape(reservation.hotel)} · ${reservationEscape(reservation.tableNumber)}</strong><p class="text-secondary mb-0">${new Date(reservation.reservationAt).toLocaleString()} · ${reservation.partySize} guests · ${reservationEscape(reservation.status)}</p>${reservation.reminderDue ? "<div class='alert alert-warning mt-2 mb-0'>Reminder: your reservation is within the next 24 hours.</div>" : ""}${reservation.promotedAt ? "<div class='alert alert-success mt-2 mb-0'>A table became available and your waitlist reservation is confirmed.</div>" : ""}${reservation.experiencePackage ? `<div class="small mt-2"><strong>${reservationEscape(reservation.experiencePackage.name)}</strong> · Rs. ${Number(reservation.experiencePackage.price).toLocaleString()} · ${reservationEscape(reservation.experiencePackage.status)}</div>${reservation.experienceNote ? `<div class="small text-secondary">${reservationEscape(reservation.experienceNote)}</div>` : ""}` : ""}${["CONFIRMED", "WAITLISTED"].includes(reservation.status) ? `<button class="btn btn-sm btn-outline-danger mt-2" data-cancel-reservation="${reservationEscape(reservation._id)}">Cancel</button>` : ""}</article>`).join("") || "<p class='text-secondary'>No upcoming reservations.</p>";
+  host.querySelectorAll("[data-cancel-reservation]").forEach(button => button.addEventListener("click", async () => {
+    if (!window.confirm("Cancel this reservation?")) return;
+    try {
+      const cancelResponse = await fetch(`/api/reservations/${encodeURIComponent(button.dataset.cancelReservation)}/cancel`, {
+        method: "POST",
+        credentials: "include"
+      });
+      const cancelResult = await cancelResponse.json();
+      if (!cancelResponse.ok) throw new Error(cancelResult.message);
+      reservationMessage(cancelResult.message);
+      await loadMyReservations();
+    } catch (error) {
+      reservationMessage(error.message, true);
+    }
+  }));
 }
 
 document.querySelector("#reservationForm")?.addEventListener("submit", async event => {
@@ -49,6 +66,7 @@ document.querySelector("#reservationForm")?.addEventListener("submit", async eve
     body: JSON.stringify({
       hotelId: document.querySelector("#reservationHotel").value,
       tableId: document.querySelector("#reservationTable").value,
+      joinWaitlist: document.querySelector("#joinWaitlist").checked,
       reservationAt: document.querySelector("#reservationAt").value,
       partySize: Number(document.querySelector("#partySize").value),
       experiencePackage: document.querySelector("#experiencePackage").value,
@@ -61,5 +79,8 @@ document.querySelector("#reservationForm")?.addEventListener("submit", async eve
 });
 
 document.querySelector("#reservationHotel")?.addEventListener("change", loadAvailableTables);
+document.querySelector("#joinWaitlist")?.addEventListener("change", () => {
+  document.querySelector("#reservationTable").required = !document.querySelector("#joinWaitlist").checked;
+});
 loadReservationHotels().catch(error => reservationMessage(error.message, true));
 loadMyReservations();

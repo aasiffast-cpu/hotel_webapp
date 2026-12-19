@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const fs = require("fs/promises");
 const path = require("path");
 const demoStore = require("../services/demoStore");
+const { saveDocument } = require("../services/documentStore");
 const { saveDemoStore } = demoStore;
 
 function validateEmail(email) {
@@ -34,7 +35,47 @@ function publicUser(user) {
     email: user.email,
     phone: user.phone,
     role: user.role,
-    accountStatus: user.accountStatus
+    accountStatus: user.accountStatus,
+    deliveryAddress: user.deliveryAddress || "",
+    deliveryLocation: user.deliveryLocation || null
+  };
+}
+
+function getDeliveryDetails(body) {
+  const addressValue = body.deliveryAddress ?? "";
+  if (typeof addressValue !== "string" || addressValue.trim().length > 500) {
+    return { error: "Delivery address must be 500 characters or fewer." };
+  }
+
+  const location = body.deliveryLocation && typeof body.deliveryLocation === "object"
+    ? body.deliveryLocation
+    : {};
+  const latitudeValue = location.latitude ?? body.deliveryLatitude;
+  const longitudeValue = location.longitude ?? body.deliveryLongitude;
+  const hasLatitude = latitudeValue !== undefined && latitudeValue !== null && latitudeValue !== "";
+  const hasLongitude = longitudeValue !== undefined && longitudeValue !== null && longitudeValue !== "";
+  if (hasLatitude !== hasLongitude) {
+    return { error: "Choose a complete map location before saving." };
+  }
+
+  let deliveryLocation = null;
+  if (hasLatitude) {
+    const latitude = Number(latitudeValue);
+    const longitude = Number(longitudeValue);
+    const cityValue = location.city ?? body.deliveryCity ?? "";
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
+        !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      return { error: "Enter valid map coordinates." };
+    }
+    if (typeof cityValue !== "string" || cityValue.trim().length > 120) {
+      return { error: "City must be 120 characters or fewer." };
+    }
+    deliveryLocation = { latitude, longitude, city: cityValue.trim() };
+  }
+
+  return {
+    deliveryAddress: addressValue.trim(),
+    deliveryLocation
   };
 }
 
@@ -43,7 +84,7 @@ async function saveOwnerDocuments(files) {
   if (!authorityFile) return null;
 
   const uploadDirectory = path.join(__dirname, "..", "uploads");
-  await fs.mkdir(uploadDirectory, { recursive: true });
+  if (process.env.VERCEL !== "1") await fs.mkdir(uploadDirectory, { recursive: true });
   const inputFiles = [
     { file: authorityFile, documentType: "FOOD_AUTHORITY" },
     ...(files.legalDocuments || []).map(file => ({ file, documentType: "LEGAL" }))
@@ -52,7 +93,11 @@ async function saveOwnerDocuments(files) {
   for (const { file, documentType } of inputFiles) {
     const extension = path.extname(file.originalname).toLowerCase();
     const storedName = `${crypto.randomUUID()}${extension}`;
-    await fs.writeFile(path.join(uploadDirectory, storedName), file.buffer, { flag: "wx" });
+    if (process.env.VERCEL === "1") {
+      await saveDocument(storedName, file.mimetype, file.buffer);
+    } else {
+      await fs.writeFile(path.join(uploadDirectory, storedName), file.buffer, { flag: "wx" });
+    }
     saved.push({
       documentType,
       fileName: file.originalname.replace(/[^\w.-]/g, "_"),
@@ -73,13 +118,24 @@ async function registerConsumer(req, res, next) {
     if (!validateEmail(email)) return res.status(400).json({ success: false, message: "Enter a valid email address." });
     if (password.length < 8) return res.status(400).json({ success: false, message: "Password must be at least 8 characters." });
     if (password !== confirmPassword) return res.status(400).json({ success: false, message: "Passwords do not match." });
+    const deliveryDetails = getDeliveryDetails(req.body);
+    if (deliveryDetails.error) return res.status(400).json({ success: false, message: deliveryDetails.error });
     const normalizedEmail = email.toLowerCase().trim();
     if (demoStore.users.some(user => user.email === normalizedEmail)) {
       return res.status(409).json({ success: false, message: "An account with this email already exists." });
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
-    const user = { _id: `user-${crypto.randomUUID()}`, name: name.trim(), email: normalizedEmail, phone: phone.trim(), passwordHash, role: "CONSUMER", accountStatus: "ACTIVE" };
+    const user = {
+      _id: `user-${crypto.randomUUID()}`,
+      name: name.trim(),
+      email: normalizedEmail,
+      phone: phone.trim(),
+      passwordHash,
+      role: "CONSUMER",
+      accountStatus: "ACTIVE",
+      ...deliveryDetails
+    };
     demoStore.users.push(user);
     await saveDemoStore();
     const token = signToken(user);
@@ -187,11 +243,15 @@ async function updateProfile(req, res, next) {
     if (!name?.trim() || !phone?.trim()) {
       return res.status(400).json({ success: false, message: "Name and phone are required." });
     }
+    const deliveryDetails = getDeliveryDetails(req.body);
+    if (deliveryDetails.error) return res.status(400).json({ success: false, message: deliveryDetails.error });
 
     const user = demoStore.users.find(item => item._id === String(req.user._id));
     if (user) {
       user.name = name.trim();
       user.phone = phone.trim();
+      user.deliveryAddress = deliveryDetails.deliveryAddress;
+      user.deliveryLocation = deliveryDetails.deliveryLocation;
       await saveDemoStore();
     }
 

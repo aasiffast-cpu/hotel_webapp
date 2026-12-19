@@ -16,7 +16,7 @@
     <div class="dr-support-panel" id="dr-support-panel" hidden>
       <header class="dr-support-header">
         <div class="dr-support-avatar" aria-hidden="true"><i class="bi bi-stars"></i></div>
-        <div class="dr-support-heading"><strong>DineIn Royal Support</strong><span>AI assistant · English / Urdu</span></div>
+        <div class="dr-support-heading"><strong>Dineora Support</strong><span>AI assistant · English / Urdu</span></div>
         <button class="dr-support-close" type="button" aria-label="Close support chat"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
       </header>
       <div class="dr-support-messages" role="log" aria-live="polite" aria-relevant="additions text">

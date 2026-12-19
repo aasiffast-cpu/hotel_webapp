@@ -13,13 +13,14 @@ const demoStore = {
   orders: [],
   reservations: [],
   payments: [],
+  supportTickets: [],
   initialized: false
 };
 
 function loadSavedData() {
   if (!fs.existsSync(storePath)) return false;
   const saved = JSON.parse(fs.readFileSync(storePath, "utf8"));
-  for (const key of ["users", "hotels", "menuItems", "tables", "orders", "reservations", "payments"]) {
+  for (const key of ["users", "hotels", "menuItems", "tables", "orders", "reservations", "payments", "supportTickets"]) {
     if (Array.isArray(saved[key])) demoStore[key] = saved[key];
   }
   return true;
@@ -27,12 +28,12 @@ function loadSavedData() {
 
 function saveDemoStore() {
   if (!isDemoMode()) {
-    return require("./postgresStore").persistStore(demoStore);
+    return require("./store").persistStore(demoStore);
   }
   try {
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
-    const { users, hotels, menuItems, tables, orders, reservations, payments } = demoStore;
-    fs.writeFileSync(storePath, JSON.stringify({ users, hotels, menuItems, tables, orders, reservations, payments }, null, 2), "utf8");
+    const { users, hotels, menuItems, tables, orders, reservations, payments, supportTickets } = demoStore;
+    fs.writeFileSync(storePath, JSON.stringify({ users, hotels, menuItems, tables, orders, reservations, payments, supportTickets }, null, 2), "utf8");
   } catch (error) {
     throw new Error(`Could not save local demo data: ${error.message}`, { cause: error });
   }
@@ -51,7 +52,7 @@ function seedDemoData() {
   const demoUsers = [
     { _id: "user-owner-1", name: "Hamza Khan", email: "owner@dineinroyal.com", phone: "+92 300 1112233", role: "HOTEL_OWNER", password: process.env.DEMO_OWNER_PASSWORD },
     { _id: "user-consumer-1", name: "Ayesha Malik", email: "consumer@dineinroyal.com", phone: "+92 300 2223344", role: "CONSUMER", password: process.env.DEMO_CONSUMER_PASSWORD },
-    { _id: "user-admin-1", name: "DineIn Admin", email: process.env.ADMIN_EMAIL || "admin@dineinroyal.com", phone: "+92 300 0000000", role: "SUPER_ADMIN", password: process.env.ADMIN_PASSWORD }
+    { _id: "user-admin-1", name: "Dineora Admin", email: process.env.ADMIN_EMAIL || "admin@dineinroyal.com", phone: "+92 300 0000000", role: "SUPER_ADMIN", password: process.env.ADMIN_PASSWORD }
   ];
   demoStore.users.push(...demoUsers
     .filter(user => user.password)
@@ -83,10 +84,9 @@ function seedDemoData() {
   saveDemoStore();
 }
 
-if (isDemoMode()) {
+if (isDemoMode() && process.env.SEED_DEMO_DATA === "true") {
   seedDemoData();
 } else {
-  loadSavedData();
   demoStore.initialized = true;
 }
 

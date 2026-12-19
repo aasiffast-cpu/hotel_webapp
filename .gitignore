@@ -1,6 +1,7 @@
 node_modules/
 .env
 frontend/assets/uploads/
+frontend/dist/
 backend/uploads/
 backend/data/
 *.log
@@ -9,3 +10,6 @@ backend/data/
 /mongodb/
 /mongodb-data/
 /mongodb.zip
+/.vercel/
+.vercel
+.env*

@@ -12,15 +12,24 @@ async function loadProfile() {
   const response = await fetch("/api/auth/profile", { credentials: "include" });
   if (!response.ok) return location.assign("/pages/login.html");
   const result = await response.json();
-  document.querySelector("#profileName").value = result.data.user.name;
-  document.querySelector("#profileEmail").value = result.data.user.email;
-  document.querySelector("#profilePhone").value = result.data.user.phone;
-  document.querySelector("#profileRole").textContent = result.data.user.role.replaceAll("_", " ");
+  const user = result.data.user;
+  document.querySelector("#profileName").value = user.name;
+  document.querySelector("#profileEmail").value = user.email;
+  document.querySelector("#profilePhone").value = user.phone;
+  document.querySelector("#profileRole").textContent = user.role.replaceAll("_", " ");
+  if (user.role !== "CONSUMER") document.querySelector("#profileLocationSection").hidden = true;
 }
 
 document.querySelector("#profileForm")?.addEventListener("submit", async event => {
   event.preventDefault();
   const form = Object.fromEntries(new FormData(event.currentTarget).entries());
+  form.deliveryLocation = form.deliveryLatitude && form.deliveryLongitude
+    ? {
+        latitude: Number(form.deliveryLatitude),
+        longitude: Number(form.deliveryLongitude),
+        city: form.deliveryCity || ""
+      }
+    : null;
   const response = await fetch("/api/auth/profile", {
     method: "PUT",
     credentials: "include",
