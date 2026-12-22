@@ -79,6 +79,12 @@ Atlas Network Access must permit connections from the Vercel Function. Prefer Ve
 
 Run `npm run build` or `vercel build --prod` to verify the production output without deploying. Once the Vercel environment variables and Atlas network access are configured, run `vercel --prod` from the project root. API requests load data from the selected database; hotel documents and live locations are stored there rather than in the function's temporary filesystem. Document uploads are limited to 4 MB total per request on Vercel.
 
+### Free Vercel frontend with a Render API
+
+Vercel Hobby does not provide static function egress IPs, which MongoDB Atlas IP access lists require. The optional `render.yaml` Blueprint runs the Express API as a free Render web service in Singapore while Vercel continues to serve the frontend. Render free services use shared regional outbound IP ranges, sleep after 15 minutes without traffic, and can take about a minute to wake; this setup is intended for hobby/demo use, not production reliability.
+
+Create the Blueprint from this repository in Render, provide `MONGODB_URI` and a unique `JWT_SECRET` as private service environment variables, and add every outbound IP range shown for the Render service to the Atlas project's IP access list. Do not allow all IP addresses. Set the Render service's `CLIENT_URL` to the exact Vercel production origin. After Render provides the service URL, route Vercel's `/api/*` requests to that origin and redeploy the Vercel frontend. Never commit `.env` files or secret values.
+
 ## Optional live location sharing
 
 At checkout, a consumer can opt in to share their location with that restaurant. The browser asks for location permission on the order-tracking page; declining permission does not affect the order. The consumer can stop sharing at any time. The owner sees a live map link only for that restaurant's order. On Vercel, coordinates are stored in the selected database and order/location updates are polled every five seconds; locations older than 30 seconds are hidden. Sharing stops when the consumer revokes it or the order is completed or cancelled. Browser geolocation requires a secure context (HTTPS, or localhost for local development).

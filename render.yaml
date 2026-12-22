@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: hotel-webapp-api
+    runtime: node
+    region: singapore
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node backend/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_PROVIDER
+        value: mongodb
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DATABASE
+        value: dinein_royal
+      - key: JWT_SECRET
+        sync: false
+      - key: CLIENT_URL
+        value: https://hotel-webapp-five.vercel.app
+      - key: DEMO_MODE
+        value: "false"
+      - key: SEED_DEMO_DATA
+        value: "false"
+      - key: EMBEDDED_POSTGRES
+        value: "false"
