@@ -167,8 +167,44 @@ function PageRenderer({ source }) {
       if (active) setScriptError(error.message);
     });
 
+    const cleanups = [];
+    document.querySelectorAll(".navbar-toggler[data-bs-target]").forEach(toggler => {
+      const targetSelector = toggler.getAttribute("data-bs-target");
+      const target = targetSelector ? document.querySelector(targetSelector) : null;
+      if (!target) return;
+
+      // Handle toggle directly so mobile menu works reliably inside React SPA without double-toggling.
+      toggler.removeAttribute("data-bs-toggle");
+      const onToggle = event => {
+        event.preventDefault();
+        const isOpen = target.classList.toggle("show");
+        toggler.setAttribute("aria-expanded", String(isOpen));
+      };
+      const onLinkClick = () => {
+        if (window.innerWidth < 992 && target.classList.contains("show")) {
+          target.classList.remove("show");
+          toggler.setAttribute("aria-expanded", "false");
+        }
+      };
+      const onEscape = event => {
+        if (event.key === "Escape" && target.classList.contains("show")) {
+          target.classList.remove("show");
+          toggler.setAttribute("aria-expanded", "false");
+        }
+      };
+      toggler.addEventListener("click", onToggle);
+      target.querySelectorAll("a").forEach(link => link.addEventListener("click", onLinkClick));
+      document.addEventListener("keydown", onEscape);
+      cleanups.push(() => {
+        toggler.removeEventListener("click", onToggle);
+        target.querySelectorAll("a").forEach(link => link.removeEventListener("click", onLinkClick));
+        document.removeEventListener("keydown", onEscape);
+      });
+    });
+
     return () => {
       active = false;
+      for (const cleanup of cleanups) cleanup();
       for (const script of addedScripts) script.remove();
       for (const stylesheet of addedStylesheets) stylesheet.remove();
       for (const attribute of Array.from(document.body.attributes)) {

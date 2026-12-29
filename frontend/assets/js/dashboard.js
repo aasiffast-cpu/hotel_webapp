@@ -85,6 +85,52 @@ function escapeHtml(value) {
   })[character]);
 }
 
+function setupMobileSidebar() {
+  const sidebar = document.querySelector(".sidebar");
+  const topbar = document.querySelector(".dashboard-topbar");
+  if (!sidebar || !topbar || topbar.querySelector(".mobile-menu")) return;
+
+  const menuBtn = document.createElement("button");
+  menuBtn.type = "button";
+  menuBtn.className = "mobile-menu";
+  menuBtn.setAttribute("aria-label", "Open navigation menu");
+  menuBtn.setAttribute("aria-expanded", "false");
+  menuBtn.innerHTML = '<i class="bi bi-list"></i>';
+  topbar.prepend(menuBtn);
+
+  const brand = sidebar.querySelector(".royal-brand");
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button";
+  closeBtn.className = "sidebar-close";
+  closeBtn.setAttribute("aria-label", "Close navigation menu");
+  closeBtn.innerHTML = '<i class="bi bi-x-lg"></i>';
+  if (brand) brand.append(closeBtn);
+  else sidebar.prepend(closeBtn);
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "sidebar-backdrop";
+  document.body.append(backdrop);
+
+  function setOpen(open) {
+    sidebar.classList.toggle("is-open", open);
+    backdrop.classList.toggle("is-open", open);
+    document.body.classList.toggle("sidebar-open", open);
+    menuBtn.setAttribute("aria-expanded", String(open));
+  }
+
+  menuBtn.addEventListener("click", () => setOpen(!sidebar.classList.contains("is-open")));
+  closeBtn.addEventListener("click", () => setOpen(false));
+  backdrop.addEventListener("click", () => setOpen(false));
+  sidebar.querySelectorAll(".sidebar-nav a").forEach(link => {
+    link.addEventListener("click", () => setOpen(false));
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") setOpen(false);
+  });
+}
+
+setupMobileSidebar();
+
 document.querySelector("[data-logout]")?.addEventListener("click", async event => {
   event.preventDefault();
   await fetch("/api/auth/logout", { method: "POST", credentials: "include" });

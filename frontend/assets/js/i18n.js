@@ -212,12 +212,22 @@
 
   const toggle = document.createElement("button");
   toggle.type = "button";
-  toggle.className = "btn btn-outline-royal btn-sm ms-2";
+  toggle.className = "btn btn-outline-royal btn-sm ms-2 lang-toggle-btn";
   toggle.dataset.noTranslate = "true";
   toggle.addEventListener("click", () => setLanguage(language === "ur" ? "en" : "ur"));
+  const topbarActions = document.querySelector(".dashboard-topbar .topbar-actions");
+  const navToggler = document.querySelector(".navbar .navbar-toggler");
   const host = document.querySelector(".navbar, .dashboard-topbar");
-  if (host) host.append(toggle);
-  else {
+  if (topbarActions) {
+    toggle.classList.remove("ms-2");
+    topbarActions.prepend(toggle);
+  } else if (navToggler && navToggler.parentElement) {
+    toggle.classList.remove("ms-2");
+    toggle.classList.add("me-2");
+    navToggler.parentElement.insertBefore(toggle, navToggler);
+  } else if (host) {
+    host.append(toggle);
+  } else {
     toggle.classList.add("position-fixed", "top-0", "end-0", "m-3");
     toggle.style.zIndex = "1050";
     document.body.append(toggle);
