@@ -31,7 +31,12 @@ async function getDocument(fileName) {
     "SELECT file_name, mime_type, content FROM hotel_documents WHERE file_name = $1",
     [fileName]
   );
-  return result.rows[0] || null;
+  const row = result.rows[0];
+  return row ? {
+    file_name: row.file_name,
+    mime_type: row.mime_type,
+    content: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content)
+  } : null;
 }
 
 module.exports = { saveDocument, getDocument };

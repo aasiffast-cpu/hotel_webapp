@@ -76,6 +76,7 @@ async function connectDatabase(demoStore) {
       const databasePath = process.env.EMBEDDED_POSTGRES_PATH
         ? path.resolve(process.env.EMBEDDED_POSTGRES_PATH)
         : path.join(__dirname, "..", "data", "postgresql");
+      await fs.mkdir(path.dirname(databasePath), { recursive: true });
       const database = new PGlite(databasePath);
       await database.waitReady;
       pool = createEmbeddedPool(database);
