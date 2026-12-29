@@ -337,6 +337,155 @@ app.get("/api/hotels/featured", (req, res) => {
     res.json({ success: true, message: "Hotel application rejected.", data: hotel });
   });
 
+  app.get("/api/notifications", requireAuth, (req, res) => {
+    const userId = String(req.user._id);
+    const role = req.user.role;
+    const hotelNames = new Map(demoStore.hotels.map(hotel => [hotel._id, hotel.hotelName]));
+    const items = [];
+
+    if (role === "CONSUMER") {
+      demoStore.orders
+        .filter(order => order.consumerId === userId)
+        .slice(0, 8)
+        .forEach(order => {
+          items.push({
+            id: `order-${order._id}`,
+            title: `Order ${String(order.status || "PENDING").replaceAll("_", " ")}`,
+            message: `${hotelNames.get(order.hotelId) || "Restaurant"} · Rs. ${Number(order.totalAmount || 0).toLocaleString()}`,
+            icon: "bi-bag-check",
+            href: `/pages/order-tracking.html?id=${encodeURIComponent(order._id)}`,
+            createdAt: order.updatedAt || order.createdAt || new Date().toISOString()
+          });
+        });
+
+      demoStore.reservations
+        .filter(reservation => reservation.consumerId === userId)
+        .slice(0, 6)
+        .forEach(reservation => {
+          items.push({
+            id: `res-${reservation._id}`,
+            title: `Reservation ${String(reservation.status || "CONFIRMED").replaceAll("_", " ")}`,
+            message: `${hotelNames.get(reservation.hotelId) || "Restaurant"} · Party of ${reservation.partySize || 2}`,
+            icon: "bi-calendar2-check",
+            href: "/pages/reservations.html",
+            createdAt: reservation.updatedAt || reservation.createdAt || reservation.reservationAt || new Date().toISOString()
+          });
+        });
+
+      demoStore.supportTickets
+        .filter(ticket => ticket.consumerId === userId)
+        .slice(0, 5)
+        .forEach(ticket => {
+          items.push({
+            id: `ticket-${ticket._id}`,
+            title: `Support: ${ticket.subject}`,
+            message: `Status: ${String(ticket.status || "OPEN").replaceAll("_", " ")}`,
+            icon: "bi-chat-dots",
+            href: "/pages/support-tickets.html",
+            createdAt: ticket.updatedAt || ticket.createdAt || new Date().toISOString()
+          });
+        });
+    } else if (role === "HOTEL_OWNER") {
+      const hotel = demoStore.hotels.find(h => h.ownerId === userId);
+      if (hotel) {
+        if (hotel.approvalStatus !== "APPROVED") {
+          items.push({
+            id: `hotel-status-${hotel._id}`,
+            title: `Hotel status: ${hotel.approvalStatus}`,
+            message: hotel.approvalStatus === "PENDING"
+              ? `${hotel.hotelName} is waiting for administrator approval.`
+              : (hotel.rejectionReason || `${hotel.hotelName} requires attention.`),
+            icon: "bi-shield-check",
+            href: "/pages/owner-hotel-profile.html",
+            createdAt: hotel.updatedAt || hotel.createdAt || new Date().toISOString()
+          });
+        }
+        demoStore.orders
+          .filter(order => order.hotelId === hotel._id)
+          .slice(0, 8)
+          .forEach(order => {
+            items.push({
+              id: `owner-order-${order._id}`,
+              title: `Incoming order (${String(order.status || "PENDING").replaceAll("_", " ")})`,
+              message: `Rs. ${Number(order.totalAmount || 0).toLocaleString()} · ${order.orderType || "Order"}`,
+              icon: "bi-receipt",
+              href: "/pages/owner-orders.html",
+              createdAt: order.updatedAt || order.createdAt || new Date().toISOString()
+            });
+          });
+        demoStore.reservations
+          .filter(reservation => reservation.hotelId === hotel._id)
+          .slice(0, 6)
+          .forEach(reservation => {
+            items.push({
+              id: `owner-res-${reservation._id}`,
+              title: `Reservation (${String(reservation.status || "PENDING").replaceAll("_", " ")})`,
+              message: `Party of ${reservation.partySize || 2}${reservation.experiencePackage?.name ? ` · ${reservation.experiencePackage.name}` : ""}`,
+              icon: "bi-calendar2-check",
+              href: "/pages/owner-reservations.html",
+              createdAt: reservation.updatedAt || reservation.createdAt || reservation.reservationAt || new Date().toISOString()
+            });
+          });
+        demoStore.supportTickets
+          .filter(ticket => ticket.hotelId === hotel._id)
+          .slice(0, 5)
+          .forEach(ticket => {
+            items.push({
+              id: `owner-ticket-${ticket._id}`,
+              title: `Customer ticket: ${ticket.subject}`,
+              message: `Status: ${String(ticket.status || "OPEN").replaceAll("_", " ")}`,
+              icon: "bi-chat-dots",
+              href: "/pages/support-tickets.html",
+              createdAt: ticket.updatedAt || ticket.createdAt || new Date().toISOString()
+            });
+          });
+      }
+    } else if (role === "SUPER_ADMIN") {
+      demoStore.hotels
+        .filter(hotel => hotel.approvalStatus === "PENDING")
+        .slice(0, 8)
+        .forEach(hotel => {
+          items.push({
+            id: `app-${hotel._id}`,
+            title: "Pending hotel application",
+            message: `${hotel.hotelName} (${hotel.city || "Pakistan"}) awaits review.`,
+            icon: "bi-hourglass-split",
+            href: "/pages/admin-applications.html",
+            createdAt: hotel.updatedAt || hotel.createdAt || new Date().toISOString()
+          });
+        });
+      demoStore.supportTickets
+        .filter(ticket => ["OPEN", "IN_PROGRESS"].includes(ticket.status))
+        .slice(0, 6)
+        .forEach(ticket => {
+          items.push({
+            id: `admin-ticket-${ticket._id}`,
+            title: `Ticket: ${ticket.subject}`,
+            message: `Status: ${String(ticket.status || "OPEN").replaceAll("_", " ")}`,
+            icon: "bi-chat-dots",
+            href: "/pages/support-tickets.html",
+            createdAt: ticket.updatedAt || ticket.createdAt || new Date().toISOString()
+          });
+        });
+      demoStore.orders
+        .slice(-5)
+        .reverse()
+        .forEach(order => {
+          items.push({
+            id: `admin-order-${order._id}`,
+            title: `Order ${String(order.status || "PENDING").replaceAll("_", " ")}`,
+            message: `${hotelNames.get(order.hotelId) || "Restaurant"} · Rs. ${Number(order.totalAmount || 0).toLocaleString()}`,
+            icon: "bi-bag",
+            href: "/pages/admin-orders.html",
+            createdAt: order.updatedAt || order.createdAt || new Date().toISOString()
+          });
+        });
+    }
+
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    res.json({ success: true, data: items.slice(0, 15) });
+  });
+
   app.use("/api", platformRoutes);
 
 const frontendPath = path.join(__dirname, "..", "frontend", "dist");

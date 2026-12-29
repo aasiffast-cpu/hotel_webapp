@@ -129,7 +129,137 @@ function setupMobileSidebar() {
   });
 }
 
+function formatRelativeTime(isoDate) {
+  const ts = new Date(isoDate).getTime();
+  if (Number.isNaN(ts)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "Just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+function setupProfileAndNotifications() {
+  // Make the topbar profile chip open the editable profile page
+  const profileChip = document.querySelector(".dashboard-topbar .profile-chip");
+  if (profileChip && profileChip.tagName !== "A") {
+    profileChip.setAttribute("role", "link");
+    profileChip.setAttribute("tabindex", "0");
+    profileChip.setAttribute("title", "Open & edit profile");
+    profileChip.setAttribute("aria-label", "Open and edit your profile");
+    const openProfile = () => { window.location.href = "/pages/profile.html"; };
+    profileChip.addEventListener("click", openProfile);
+    profileChip.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        openProfile();
+      }
+    });
+  }
+
+  // Wire the notification bell button to live /api/notifications dropdown
+  const bellButton = document.querySelector(".dashboard-topbar .icon-button");
+  if (!bellButton || bellButton.closest(".notif-anchor")) return;
+
+  const anchor = document.createElement("div");
+  anchor.className = "notif-anchor";
+  bellButton.parentNode.insertBefore(anchor, bellButton);
+  anchor.append(bellButton);
+  bellButton.type = "button";
+  bellButton.setAttribute("aria-label", "Notifications");
+  bellButton.setAttribute("aria-expanded", "false");
+
+  const badge = document.createElement("span");
+  badge.className = "notif-badge";
+  badge.hidden = true;
+  bellButton.append(badge);
+
+  const panel = document.createElement("div");
+  panel.className = "notif-panel";
+  panel.hidden = true;
+  panel.innerHTML = `
+    <div class="notif-panel-header">
+      <strong>Notifications</strong>
+      <button type="button" data-notif-refresh>Refresh</button>
+    </div>
+    <div class="notif-list" data-notif-list>
+      <div class="notif-empty">Loading notifications...</div>
+    </div>
+  `;
+  anchor.append(panel);
+
+  const listEl = panel.querySelector("[data-notif-list]");
+  const refreshBtn = panel.querySelector("[data-notif-refresh]");
+
+  async function loadNotifications() {
+    try {
+      const response = await fetch("/api/notifications", { credentials: "include" });
+      if (!response.ok) {
+        listEl.innerHTML = '<div class="notif-empty">Sign in to view notifications.</div>';
+        return;
+      }
+      const result = await response.json();
+      const items = Array.isArray(result.data) ? result.data : [];
+      if (items.length > 0) {
+        badge.textContent = items.length > 9 ? "9+" : String(items.length);
+        badge.hidden = false;
+      } else {
+        badge.hidden = true;
+      }
+      if (!items.length) {
+        listEl.innerHTML = '<div class="notif-empty"><i class="bi bi-bell-slash d-block mb-1" style="font-size:20px"></i>You are all caught up! No notifications yet.</div>';
+        return;
+      }
+      listEl.innerHTML = items.map(item => `
+        <a class="notif-item" href="${escapeHtml(item.href || "#")}">
+          <span class="notif-item-icon"><i class="bi ${escapeHtml(item.icon || "bi-bell")}"></i></span>
+          <div class="notif-item-body">
+            <strong>${escapeHtml(item.title)}</strong>
+            <p>${escapeHtml(item.message)}</p>
+            <small>${escapeHtml(formatRelativeTime(item.createdAt))}</small>
+          </div>
+        </a>
+      `).join("");
+    } catch {
+      listEl.innerHTML = '<div class="notif-empty">Could not load notifications right now.</div>';
+    }
+  }
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    bellButton.setAttribute("aria-expanded", String(open));
+    if (open) {
+      loadNotifications();
+      badge.hidden = true;
+    }
+  }
+
+  bellButton.addEventListener("click", event => {
+    event.stopPropagation();
+    setOpen(panel.hidden);
+  });
+  refreshBtn.addEventListener("click", event => {
+    event.stopPropagation();
+    listEl.innerHTML = '<div class="notif-empty">Refreshing...</div>';
+    loadNotifications();
+  });
+  document.addEventListener("click", event => {
+    if (!panel.hidden && !anchor.contains(event.target)) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !panel.hidden) {
+      setOpen(false);
+    }
+  });
+
+  // Preload badge count once dashboard mounts
+  loadNotifications();
+}
+
 setupMobileSidebar();
+setupProfileAndNotifications();
 
 document.querySelector("[data-logout]")?.addEventListener("click", async event => {
   event.preventDefault();

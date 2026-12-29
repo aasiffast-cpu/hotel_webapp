@@ -239,24 +239,57 @@ async function profile(req, res) {
 
 async function updateProfile(req, res, next) {
   try {
-    const { name, phone } = req.body;
+    const { name, phone, currentPassword, newPassword, confirmNewPassword } = req.body;
     if (!name?.trim() || !phone?.trim()) {
       return res.status(400).json({ success: false, message: "Name and phone are required." });
     }
-    const deliveryDetails = getDeliveryDetails(req.body);
-    if (deliveryDetails.error) return res.status(400).json({ success: false, message: deliveryDetails.error });
-
-    const user = demoStore.users.find(item => item._id === String(req.user._id));
-    if (user) {
-      user.name = name.trim();
-      user.phone = phone.trim();
-      user.deliveryAddress = deliveryDetails.deliveryAddress;
-      user.deliveryLocation = deliveryDetails.deliveryLocation;
-      await saveDemoStore();
+    if (name.trim().length > 80) {
+      return res.status(400).json({ success: false, message: "Name must be 80 characters or fewer." });
     }
 
+    const user = demoStore.users.find(item => item._id === String(req.user._id));
     if (!user) return res.status(404).json({ success: false, message: "Account not found." });
-    res.json({ success: true, message: "Profile updated.", data: { user: publicUser(user) } });
+
+    const wantsPasswordChange = Boolean(currentPassword || newPassword || confirmNewPassword);
+    if (wantsPasswordChange) {
+      if (!currentPassword || !newPassword || !confirmNewPassword) {
+        return res.status(400).json({ success: false, message: "Fill in current, new, and confirm password fields." });
+      }
+      if (String(newPassword).length < 8) {
+        return res.status(400).json({ success: false, message: "New password must be at least 8 characters." });
+      }
+      if (newPassword !== confirmNewPassword) {
+        return res.status(400).json({ success: false, message: "New passwords do not match." });
+      }
+      const matchesCurrent = await bcrypt.compare(String(currentPassword), user.passwordHash);
+      if (!matchesCurrent) {
+        return res.status(400).json({ success: false, message: "Current password is incorrect." });
+      }
+      user.passwordHash = await bcrypt.hash(String(newPassword), 12);
+    }
+
+    const hasDeliveryFields =
+      Object.prototype.hasOwnProperty.call(req.body, "deliveryAddress") ||
+      Object.prototype.hasOwnProperty.call(req.body, "deliveryLocation") ||
+      Object.prototype.hasOwnProperty.call(req.body, "deliveryLatitude") ||
+      Object.prototype.hasOwnProperty.call(req.body, "deliveryLongitude");
+
+    if (user.role === "CONSUMER" && hasDeliveryFields) {
+      const deliveryDetails = getDeliveryDetails(req.body);
+      if (deliveryDetails.error) return res.status(400).json({ success: false, message: deliveryDetails.error });
+      user.deliveryAddress = deliveryDetails.deliveryAddress;
+      user.deliveryLocation = deliveryDetails.deliveryLocation;
+    }
+
+    user.name = name.trim();
+    user.phone = phone.trim();
+    await saveDemoStore();
+
+    res.json({
+      success: true,
+      message: wantsPasswordChange ? "Profile and password updated." : "Profile updated successfully.",
+      data: { user: publicUser(user) }
+    });
   } catch (error) {
     next(error);
   }
